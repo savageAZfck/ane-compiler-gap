@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 13 repro: run several ANE e5 compile clients at once and look for op_create rc 13.
+# 13 repro: run several ANE e5 compile clients at once and look for op_create or
+# e5_compiler_compile rc 13. Also reports rc 11 contention separately.
 #
 # Usage:
 #   MILC=/path/to/milc CLIENTS=4 N=3000 ROUNDS=1 ./13_concurrent_compile.sh
 #
 # Exit 0: rc 13 observed.
-# Exit 2: run completed without rc 13 (contention did not trigger on this run).
+# Exit 2: run completed without rc 13 (contention did not trigger 13).
 # Exit 1: setup error.
 set -u
 
@@ -47,7 +48,8 @@ for i in $(seq 1 "$CLIENTS"); do
     gen_mil "$WORK/chain${n}.mil" "$n"
 done
 
-observed=0
+saw13=0
+saw11=0
 for round in $(seq 1 "$ROUNDS"); do
     echo "round $round: $CLIENTS clients, N=$N"
     for i in $(seq 1 "$CLIENTS"); do
@@ -67,9 +69,13 @@ for round in $(seq 1 "$ROUNDS"); do
         log="$WORK/r${round}_c${i}.log"
         rc="$(cat "$log.rc" 2>/dev/null || echo 99)"
         if grep -qE 'op_create.*13|e5_compiler_compile.*13' "$log"; then
-            observed=1
+            saw13=1
             echo "OBSERVED rc 13 client $i (N=$n):"
             grep -E 'op_create.*13|e5_compiler_compile.*13' "$log" | head -3
+        elif grep -qE 'op_create.*11|e5_compiler_compile.*11' "$log"; then
+            saw11=1
+            echo "observed rc 11 client $i (N=$n):"
+            grep -E 'op_create.*11|e5_compiler_compile.*11' "$log" | head -3
         fi
         if [ "$rc" != "0" ]; then
             echo "client $i (N=$n) exit=$rc"
@@ -78,11 +84,15 @@ for round in $(seq 1 "$ROUNDS"); do
     done
 done
 
-if [ "$observed" -eq 1 ]; then
+if [ "$saw13" -eq 1 ]; then
     echo "RESULT: op_create / e5_compiler_compile rc 13 observed"
     exit 0
 fi
 
-echo "RESULT: no rc 13 in this run (clients=$CLIENTS, N=$N, rounds=$ROUNDS)"
+if [ "$saw11" -eq 1 ]; then
+    echo "RESULT: no rc 13 in this run; rc 11 contention observed"
+else
+    echo "RESULT: no rc 13 in this run (clients=$CLIENTS, N=$N, rounds=$ROUNDS)"
+fi
 echo "Known field receipt: bad_apple/AGENTS.md:903-905 and bad_apple/tools/mesh14_up.sh:174-175"
 exit 2
